@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Flo Tracker</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+  :root {
+    --bg:#0f0e17;
+    --surface:#1a1828;
+    --surface2:#221f33;
+    --purple:#a78bfa;
+    --purple-dim:rgba(167,139,250,0.15);
+    --green:#6ee7b7;
+    --red:#f87171;
+    --yellow:#fcd34d;
+    --text:#ede9f0;
+    --muted:#7c6f8e;
+    --border:rgba(167,139,250,0.15);
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, SF Pro Text, sans-serif;
+    padding-bottom: 60px;
+  }
+
+  .header {
+    padding: 40px 20px 20px;
+    text-align:center;
+    border-bottom:1px solid var(--border);
+  }
+
+  .header-title { font-size: 26px; font-weight: 300; }
+
+  .content { padding: 16px; }
+
+  .card {
+    background: var(--surface);
+    padding: 16px;
+    border-radius: 16px;
+    margin-bottom: 12px;
+    border: 1px solid var(--border);
+  }
+
+  .section-label {
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: var(--muted);
+    margin-bottom: 10px;
+    text-transform: uppercase;
+  }
+
+  input, textarea {
+    width: 100%;
+    padding: 10px;
+    border-radius: 10px;
+    background: var(--surface2);
+    border: 1px solid rgba(255,255,255,0.08);
+    color: var(--text);
+  }
+
+  textarea { min-height: 80px; }
+
+  button {
+    padding: 12px;
+    border-radius: 12px;
+    border: none;
+    cursor: pointer;
+  }
+
+  .save-btn {
+    width: 100%;
+    background: var(--purple-dim);
+    color: var(--purple);
+    border: 1px solid var(--purple);
+  }
+
+  .save-btn.saved {
+    background: rgba(110,231,183,0.1);
+    color: var(--green);
+    border-color: var(--green);
+  }
+
+  .date-bar {
+    display:flex;
+    overflow-x:auto;
+    gap:6px;
+    padding: 10px;
+  }
+
+  .date-btn {
+    padding: 8px;
+    min-width: 60px;
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--muted);
+  }
+
+  .date-btn.active {
+    border: 1px solid var(--purple);
+    color: var(--purple);
+  }
+</style>
+</head>
+
+<body>
+
+<div class="header">
+  <div class="header-title">Flo Tracker 🌸</div>
+</div>
+
+<div class="date-bar" id="dateBar"></div>
+
+<div class="content">
+
+  <!-- CHARTS -->
+  <div class="card">
+    <div class="section-label">📊 Trends</div>
+    <canvas id="energyChart"></canvas>
+    <canvas id="moodChart" style="margin-top:20px;"></canvas>
+  </div>
+
+  <!-- INPUTS -->
+  <div class="card">
+    <div class="section-label">Energy</div>
+    <input type="number" min="1" max="5" id="energyInput" onchange="updateField('energy', this.value)">
+  </div>
+
+  <div class="card">
+    <div class="section-label">Mood</div>
+    <input type="number" min="1" max="5" id="moodInput" onchange="updateField('mood', this.value)">
+  </div>
+
+  <div class="card">
+    <div class="section-label">Notes</div>
+    <textarea id="notesInput" oninput="updateField('notes', this.value)"></textarea>
+  </div>
+
+  <button class="save-btn" onclick="saveData()">Save</button>
+
+</div>
+
+<script>
+// ---------------- STATE ----------------
+const STORAGE_KEY = "flo_v2";
+const startDate = new Date("2026-04-20");
+const endDate = new Date("2026-05-04");
+
+let DATA = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+let activeDate = new Date().toISOString().split("T")[0];
+
+// ---------------- INIT DATES ----------------
+function getDates() {
+  const arr = [];
+  for (let d = new Date(startDate); d <= endDate; d.setDate(d.getDate()+1)) {
+    arr.push(d.toISOString().split("T")[0]);
+  }
+  return arr;
+}
+
+const DATES = getDates();
+
+// ---------------- DEFAULT ----------------
+function emptyDay() {
+  return { energy:null, mood:null, notes:"" };
+}
+
+// ---------------- SAVE ----------------
+function save() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(DATA));
+}
+
+// ---------------- UPDATE FIELD ----------------
+function updateField(field, value) {
+  if (!DATA[activeDate]) DATA[activeDate] = emptyDay();
+  DATA[activeDate][field] = value;
+  save();
+  updateCharts();
+}
+
+// ---------------- DATE BAR ----------------
+function renderDates() {
+  const bar = document.getElementById("dateBar");
+  bar.innerHTML = "";
+
+  DATES.forEach(d => {
+    const btn = document.createElement("button");
+    btn.className = "date-btn" + (d === activeDate ? " active" : "");
+    btn.textContent = d.split("-")[2];
+
+    btn.onclick = () => {
+      activeDate = d;
+      loadDay();
+      renderDates();
+    };
+
+    bar.appendChild(btn);
+  });
+}
+
+// ---------------- LOAD DAY ----------------
+function loadDay() {
+  const d = DATA[activeDate] || emptyDay();
+
+  document.getElementById("energyInput").value = d.energy || "";
+  document.getElementById("moodInput").value = d.mood || "";
+  document.getElementById("notesInput").value = d.notes || "";
+}
+
+// ---------------- CHARTS ----------------
+let energyChart, moodChart;
+
+function buildCharts() {
+  const ctx1 = document.getElementById("energyChart");
+  const ctx2 = document.getElementById("moodChart");
+
+  energyChart = new Chart(ctx1, {
+    type: "line",
+    data: {
+      labels: DATES,
+      datasets: [{
+        label: "Energy",
+        data: DATES.map(d => DATA[d]?.energy || null),
+        borderColor: "#a78bfa",
+        spanGaps: true
+      }]
+    }
+  });
+
+  moodChart = new Chart(ctx2, {
+    type: "line",
+    data: {
+      labels: DATES,
+      datasets: [{
+        label: "Mood",
+        data: DATES.map(d => DATA[d]?.mood || null),
+        borderColor: "#6ee7b7",
+        spanGaps: true
+      }]
+    }
+  });
+}
+
+// ---------------- UPDATE CHARTS ----------------
+function updateCharts() {
+  energyChart.data.datasets[0].data = DATES.map(d => DATA[d]?.energy || null);
+  moodChart.data.datasets[0].data = DATES.map(d => DATA[d]?.mood || null);
+
+  energyChart.update();
+  moodChart.update();
+}
+
+// ---------------- SAVE BUTTON ----------------
+function saveData() {
+  save();
+  updateCharts();
+
+  const btn = document.querySelector(".save-btn");
+  btn.classList.add("saved");
+  btn.textContent = "Saved ✓";
+
+  setTimeout(() => {
+    btn.classList.remove("saved");
+    btn.textContent = "Save";
+  }, 1200);
+}
+
+// ---------------- INIT ----------------
+renderDates();
+loadDay();
+buildCharts();
+
+</script>
+
+</body>
+</html>
